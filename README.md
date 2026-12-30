@@ -201,7 +201,11 @@ without one shows in a "No goal yet" cluster.
 ```
 
 `status` is one of `active`, `testing`, `reactive`, `maintenance` or `parked`: it sets how bright the cluster is and
-how much activity flows to it.
+how much activity flows to it. `color` is optional: without it each goal gets its own colour from the theme, and its
+projects wear a lighter shade of it.
+
+A goal that keeps other projects running (upkeep, monitoring) can say so with `"supports": "*"` (every project) or a
+list of project names / goal ids. It then gets dashed links to them, and clicking it lights those links up.
 
 ## Commands
 
