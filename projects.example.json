@@ -7,10 +7,21 @@
       "color": "#5b8cff",
       "stage": "building",
       "links": [
-        {"label": "Dev server", "url": "http://127.0.0.1:3000", "port": 3000}
+        {
+          "label": "Dev server",
+          "url": "http://127.0.0.1:3000",
+          "port": 3000
+        }
       ],
       "actions": [
-        {"id": "dev", "label": "dev server", "kind": "server", "port": 3000, "start": "npm run dev", "log": "dev.log"}
+        {
+          "id": "dev",
+          "label": "dev server",
+          "kind": "server",
+          "port": 3000,
+          "start": "npm run dev",
+          "log": "dev.log"
+        }
       ],
       "jobs": []
     },
@@ -23,6 +34,28 @@
       "links": [],
       "actions": [],
       "jobs": []
+    }
+  ],
+  "goals": [
+    {
+      "id": "launch",
+      "title": "Launch the app",
+      "status": "active",
+      "color": "#7cff9e",
+      "why": "Ship a first public version.",
+      "projects": [
+        "my-app"
+      ]
+    },
+    {
+      "id": "presence",
+      "title": "Build an audience",
+      "status": "parked",
+      "color": "#b48cff",
+      "why": "Start after the launch.",
+      "projects": [
+        "website"
+      ]
     }
   ]
 }

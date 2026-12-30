@@ -638,7 +638,7 @@ def state() -> dict:
         for o in out:
             o["pm"] = {"name": pm_name(o), "report": J.report(o["name"]), "tasks": J.tasks(o["name"])[-15:], "inbox": len(J.inbox_pending(o["name"])),
                        "running": (rn.get(o["name"]) or {}).get("label")}
-        v = {"now": datetime.now().strftime("%Y-%m-%d %H:%M:%S"), "vitals": vitals(), "projects": out, "assistant": J.summary(),
+        v = {"now": datetime.now().strftime("%Y-%m-%d %H:%M:%S"), "vitals": vitals(), "projects": out, "goals": json.loads(REG.read_text()).get("goals", []), "assistant": J.summary(),
              "sessions": ss[:30], "helpers": helpers(), "allowances": allow}
         _CACHE.update(t=time.time(), v=v)
         return v

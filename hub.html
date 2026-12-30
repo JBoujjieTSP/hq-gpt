@@ -124,6 +124,14 @@ h3{font:500 11px var(--hud);letter-spacing:.25em;color:var(--mute);margin:16px 0
 .stage .radar{position:relative;z-index:1}
 .radar{width:100%;max-width:min(720px,78vh);aspect-ratio:1;margin:0 auto;display:block;overflow:visible;cursor:grab;user-select:none;-webkit-user-select:none}
 .radar.dragging{cursor:grabbing}
+#net3d{display:none;margin:0 auto;cursor:grab;touch-action:none;user-select:none;-webkit-user-select:none}
+body.netview #net3d{display:block}
+body.netview #radar,body.netview #wisps,body.netview #pcard,body.netview .orbit-hint{display:none}
+.net-hint{display:none}body.netview .net-hint{display:block}
+.viewtog{display:inline-flex;margin-left:10px;border:1px solid var(--cy-dim);border-radius:999px;overflow:hidden;vertical-align:middle}
+.viewtog button{font:inherit;font-size:10px;letter-spacing:2px;text-transform:uppercase;padding:3px 10px;background:transparent;color:var(--mute);border:0;cursor:pointer}
+.viewtog button[aria-pressed="true"]{background:color-mix(in srgb,var(--cy) 22%,transparent);color:var(--hi)}
+.viewtog button:focus-visible{outline:1px solid var(--cy);outline-offset:-2px}
 svg text{font-family:var(--hud)}
 .fl{fill:none;stroke:var(--cy);stroke-opacity:.1}
 .fl.orbit{stroke-opacity:.22}
@@ -286,14 +294,16 @@ body.idle *,body.idle::before{animation-play-state:paused!important}
   </section>
 
   <section class="center">
-    <h2 class="maptitle">Projects <small id="projcount"></small></h2>
+    <h2 class="maptitle">Projects <small id="projcount"></small><span class="viewtog" id="viewtog" role="group" aria-label="Map view"><button type="button" data-v="orbit" aria-pressed="true">Orbit</button><button type="button" data-v="network" aria-pressed="false">Network</button></span></h2>
     <div class="stage" id="stage">
       <canvas id="wisps" aria-hidden="true"></canvas>
       <div class="wbanner" aria-hidden="true"><span>✦ Made with wonder ✦</span></div>
       <svg class="radar" id="radar" viewBox="0 0 600 600" role="img" aria-label="Projects map"></svg>
+      <canvas id="net3d" role="img" aria-label="Projects network: goals and the projects that serve them"></canvas>
       <div class="pcard" id="pcard" aria-live="polite"></div>
     </div>
-    <div class="hint"><span class="mouse">Hover a project to see its agents · drag to spin</span><span class="touch">Tap a project to see its agents · swipe to spin</span></div>
+    <div class="hint orbit-hint"><span class="mouse">Hover a project to see its agents · drag to spin</span><span class="touch">Tap a project to see its agents · swipe to spin</span></div>
+    <div class="hint net-hint">Drag to turn · scroll to zoom · click a goal to focus it · click a project to open it</div>
   </section>
 
   <section class="stack projpanels">
@@ -898,10 +908,225 @@ function embersDraw(){
   ctx.globalAlpha = 1;
 }
 
+/* ── Network view (toggle next to "Projects"): a 3D map of goals as cluster hubs, wired to your assistant in the middle, with each
+   project in the cluster of the goal it serves. Goals live in projects.json "goals" [{id, title, status, color, why, projects}].
+   Drag to turn, scroll to zoom, click a goal to focus it, click a project to open it in the Agents desk. ── */
+const NET = {on: store.get("hq.mapview") === "network", c:null, ctx:null, yaw:.5, pitch:-.62, zoom:1, drag:null, moved:0,
+             hover:null, focus:null, key:"", nodes:[], links:[], dust:[], dlinks:[], w:0, h:0, px:1, last:0, drawn:0, spin:1};
+const GSTAT = {active:{a:1, t:"ACTIVE"}, testing:{a:.78, t:"TESTING"}, reactive:{a:.7, t:"WHEN ASKED"},
+               maintenance:{a:.6, t:"MAINTENANCE"}, parked:{a:.4, t:"PARKED"}};
+function netGoals(){
+  const gs = (S.goals || []).map(g => ({...g, projects:(g.projects || []).filter(n => S.projects.some(p => p.name === n))}));
+  const used = new Set(gs.flatMap(g => g.projects)), rest = S.projects.filter(p => !used.has(p.name)).map(p => p.name);
+  if (rest.length) gs.push({id:"_none", title:"No goal yet", status:"parked", why:"Add it to a goal in projects.json.", projects:rest});
+  return gs;
+}
+function fib(i, n, flat){   // evenly spread directions on a sphere
+  if (n === 1) return [1, 0, 0];
+  const y = 1 - 2 * (i + .5) / n, r = Math.sqrt(1 - y * y), th = i * 2.39996 + .7;
+  return [Math.cos(th) * r, y * (flat ?? 1), Math.sin(th) * r];
+}
+function netBuild(){
+  const gs = netGoals();
+  const key = JSON.stringify(gs.map(g => [g.id, g.title, g.status, g.color, g.projects])) + "|" + S.projects.map(p => p.name + p.stage + p.color).join() + curTheme();
+  if (key === NET.key) return;
+  NET.key = key;
+  const N = [], L = [], D = [], DL = [];
+  const core = {kind:"core", x:0, y:0, z:0, r:16, col:cssv("--cy") || "#3ff2ff", a:1};
+  N.push(core);
+  gs.forEach((g, gi) => {
+    const an = gi * 6.283 / gs.length + .4, u = [Math.cos(an), Math.sin(gi * 2.3) * .28, Math.sin(an)], GR = 250, st = GSTAT[g.status] || GSTAT.parked, col = g.color || COOL[gi % COOL.length];
+    const gn = {kind:"goal", g, st, x:u[0] * GR, y:u[1] * GR, z:u[2] * GR, r:(8 + 6 * st.a) * (g.status === "active" ? 1.35 : 1), col, a:st.a, members:[]};
+    N.push(gn);
+    L.push({a:core, b:gn, col, w:.6 + 1.6 * st.a, op:.25 + .45 * st.a, flow:g.status === "active" ? 3 : g.status === "parked" ? 0 : 1});
+    const rnd = seeded(g.id + "|net"), n = g.projects.length;
+    g.projects.forEach((name, pi) => {
+      const p = S.projects.find(q => q.name === name), v = fib(pi, Math.max(n, 2)), PR = 34 + 8 * n;
+      const pn = {kind:"proj", p, goal:gn, x:gn.x + v[0] * PR + u[0] * 22, y:gn.y + v[1] * PR * .8 + 18, z:gn.z + v[2] * PR + u[2] * 22,
+                  r:6 + 7 * (MASS[p.stage] ?? .1), col:pcol(p), a:Math.max(.55, st.a), ph:rnd() * 6.28};
+      N.push(pn); gn.members.push(pn);
+      L.push({a:gn, b:pn, col, w:1.3, op:.55 * pn.a, flow:0, proj:pn});
+    });
+    gn.members.forEach((m, i) => { if (i) L.push({a:gn.members[i - 1], b:m, col, w:.6, op:.18, flow:0}); });
+    const first = D.length;   // the cluster's "neurons": tiny points that make it read as a network
+    for (let k = 0; k < 30; k++) {
+      const d = fib(Math.floor(rnd() * 60), 60), rr = 22 + rnd() * (50 + 6 * n);
+      D.push({x:gn.x + d[0] * rr, y:gn.y + d[1] * rr * .8, z:gn.z + d[2] * rr, col, a:st.a, g:gn, s:.6 + rnd() * 1.1});
+    }
+    for (let k = first; k < D.length; k++) {   // each neuron links to its two nearest neighbours in the cluster
+      const near = [];
+      for (let j = first; j < D.length; j++) if (j !== k) near.push([(D[j].x - D[k].x) ** 2 + (D[j].y - D[k].y) ** 2 + (D[j].z - D[k].z) ** 2, j]);
+      near.sort((a, b) => a[0] - b[0]).slice(0, 2).forEach(([, j]) => { if (j > k || near.length < 2) DL.push([k, j]); });
+    }
+  });
+  NET.nodes = N; NET.links = L; NET.dust = D; NET.dlinks = DL;
+}
+function netFit(){
+  const c = NET.c, st = $("stage"); if (!c || !st) return;
+  const w = Math.round(st.clientWidth), h = Math.round(Math.min(w, Math.max(320, innerHeight * .78), 760));
+  if (!w) return;
+  c.style.width = w + "px"; c.style.height = h + "px";
+  const px = Math.min(2, devicePixelRatio || 1);
+  if (NET.w !== w || NET.h !== h || NET.px !== px) { NET.w = w; NET.h = h; NET.px = px; c.width = w * px; c.height = h * px; }
+}
+function netProj(x, y, z){
+  const cy = Math.cos(NET.yaw), sy = Math.sin(NET.yaw), cp = Math.cos(NET.pitch), sp = Math.sin(NET.pitch);
+  const X = x * cy - z * sy, Z1 = x * sy + z * cy, Y = y * cp - Z1 * sp, Z = y * sp + Z1 * cp;
+  const f = 760 / (760 + Z) * NET.zoom * Math.min(NET.w * .62, NET.h * 1.05) / 600;
+  return {X:NET.w / 2 + X * f, Y:NET.h / 2 + Y * f, Z, f};
+}
+function rgba(c, a){ const [r, g, b] = hex(c); return `rgba(${r},${g},${b},${Math.max(0, Math.min(1, a))})`; }
+function netDim(n){   // a focused goal keeps its cluster bright; everything else fades back
+  if (!NET.focus) return 1;
+  const g = n.kind === "goal" ? n : n.goal || n.g || null;
+  return g === NET.focus || n.kind === "core" ? 1 : .18;
+}
+function netFrame(ts){
+  if (!NET.ctx || !S || !S.projects) return;
+  const gap = FX.idle ? 100 : document.body.classList.contains("eco") ? 33 : 0;
+  if (ts - NET.drawn < gap) return;
+  NET.drawn = ts;
+  const t = ts / 1000, dt = Math.min(.1, t - (NET.last || t)); NET.last = t;
+  netBuild(); netFit();
+  if (!NET.drag && !reduce) NET.yaw += dt * .07 * NET.spin;
+  const x = NET.ctx, txt = cssv("--txt") || "#cdfaff", mute = cssv("--mute") || "#6aa7b3", red = cssv("--red") || "#ff5468";
+  x.setTransform(NET.px, 0, 0, NET.px, 0, 0); x.clearRect(0, 0, NET.w, NET.h);
+  for (const n of NET.nodes) Object.assign(n, {P:netProj(n.x, n.y, n.z)});
+  for (const d of NET.dust) d.P = netProj(d.x, d.y, d.z);
+  const depth = P => Math.max(.25, Math.min(1, 1.15 - P.Z / 520));   // nearer = brighter
+  // cluster neurons and their wiring
+  x.lineWidth = .6;
+  for (const [i, j] of NET.dlinks) {
+    const a = NET.dust[i], b = NET.dust[j], k = netDim(a) * a.a * depth(a.P) * .22;
+    x.strokeStyle = rgba(a.col, k); x.beginPath(); x.moveTo(a.P.X, a.P.Y); x.lineTo(b.P.X, b.P.Y); x.stroke();
+  }
+  for (const d of NET.dust) {
+    const k = netDim(d) * d.a * depth(d.P) * (.45 + .25 * Math.sin(t * 1.3 + d.x));
+    x.fillStyle = rgba(d.col, k); x.beginPath(); x.arc(d.P.X, d.P.Y, d.s * d.P.f, 0, 6.283); x.fill();
+  }
+  // links, with pulses running out from HQ to the goals it is working on (more pulses = more active)
+  for (const l of NET.links) {
+    const k = Math.min(netDim(l.a), netDim(l.b)) * l.op * Math.min(depth(l.a.P), depth(l.b.P));
+    x.strokeStyle = rgba(l.col, k); x.lineWidth = l.w * (l.a.P.f + l.b.P.f) / 2;
+    x.beginPath(); x.moveTo(l.a.P.X, l.a.P.Y); x.lineTo(l.b.P.X, l.b.P.Y); x.stroke();
+    const busy = l.proj && l.proj.p.working;   // a project with an agent working right now gets data flowing to it
+    const flows = l.flow + (busy ? 2 : 0);
+    for (let q = 0; q < flows && !reduce; q++) {
+      const s = ((t * (busy ? .6 : .35)) + q / flows) % 1, px = l.a.P.X + (l.b.P.X - l.a.P.X) * s, py = l.a.P.Y + (l.b.P.Y - l.a.P.Y) * s;
+      x.fillStyle = rgba(l.col, k * 2.2); x.beginPath(); x.arc(px, py, 1.8 * (l.a.P.f + l.b.P.f) / 2, 0, 6.283); x.fill();
+    }
+  }
+  // nodes, far to near
+  const alerts = new Set(((S.assistant || {}).alerts || []).map(a => a.project));
+  const order = [...NET.nodes].sort((a, b) => b.P.Z - a.P.Z);
+  x.textAlign = "center";
+  for (const n of order) {
+    const P = n.P, k = netDim(n) * depth(P), r = n.r * P.f, hov = NET.hover === n;
+    const pulse = n.kind === "core" ? 1 + .08 * Math.sin(t * 2) : n.kind === "goal" && n.g.status === "active" ? 1 + .12 * Math.sin(t * 2.4) : 1;
+    const gl = x.createRadialGradient(P.X, P.Y, 0, P.X, P.Y, r * 3.2 * pulse);
+    gl.addColorStop(0, rgba(n.col, .55 * k * n.a)); gl.addColorStop(1, rgba(n.col, 0));
+    x.fillStyle = gl; x.beginPath(); x.arc(P.X, P.Y, r * 3.2 * pulse, 0, 6.283); x.fill();
+    const body = x.createRadialGradient(P.X - r * .35, P.Y - r * .35, r * .1, P.X, P.Y, r);
+    body.addColorStop(0, rgba(mix(n.col, "#ffffff", .6), k)); body.addColorStop(.55, rgba(n.col, k * (.55 + .45 * n.a))); body.addColorStop(1, rgba(mix(n.col, "#000000", .55), k));
+    x.fillStyle = body; x.beginPath(); x.arc(P.X, P.Y, r, 0, 6.283); x.fill();
+    if (n.kind === "goal" || n.kind === "core" || hov) {   // rings
+      x.strokeStyle = rgba(n.col, k * (hov ? .95 : .6)); x.lineWidth = 1.2;
+      x.beginPath(); x.arc(P.X, P.Y, r * 1.55 * pulse, 0, 6.283); x.stroke();
+    }
+    if (n.kind === "proj") {
+      const ag = agentsOf(n.p), na = Math.min(6, ag.length);
+      for (let i = 0; i < na; i++) {   // its live agents orbit it
+        const an = t * (ag[i].status === "working" ? 1.6 : .5) + i * 6.283 / na + n.ph, orr = n.r + 9;
+        const S2 = netProj(n.x + Math.cos(an) * orr, n.y + Math.sin(an) * orr * .5, n.z + Math.sin(an) * orr);
+        x.fillStyle = rgba(ag[i].status === "working" ? "#ffffff" : n.col, k * (ag[i].status === "idle" ? .45 : .95));
+        x.beginPath(); x.arc(S2.X, S2.Y, 2 * S2.f, 0, 6.283); x.fill();
+      }
+      if (alerts.has(n.p.name)) {
+        x.strokeStyle = rgba(red, k * (.55 + .45 * Math.sin(t * 4))); x.lineWidth = 1.6;
+        x.beginPath(); x.arc(P.X, P.Y, r + 5 * P.f, 0, 6.283); x.stroke();
+      }
+    }
+    // labels
+    const fs = Math.max(9, Math.round((n.kind === "goal" ? (n.g.status === "active" ? 15 : 12.5) : n.kind === "core" ? 13 : 11.5) * Math.min(1.25, P.f)));
+    x.font = `${n.kind === "proj" ? 500 : 700} ${fs}px ui-monospace,SFMono-Regular,Menlo,monospace`;
+    if (n.kind === "core") {
+      x.fillStyle = rgba(txt, k); x.fillText(NM().toUpperCase(), P.X, P.Y + r * 1.55 + fs + 4);
+    } else if (n.kind === "goal") {
+      x.fillStyle = rgba(n.col, Math.max(.4, k)); x.fillText(n.g.title.toUpperCase(), P.X, P.Y - r * 1.7 - 6);
+      x.font = `600 ${Math.max(8, fs - 3)}px ui-monospace,SFMono-Regular,Menlo,monospace`;
+      x.fillStyle = rgba(mute, Math.max(.35, k)); x.fillText(n.st.t, P.X, P.Y - r * 1.7 - 6 - fs);
+    } else {
+      x.fillStyle = rgba(txt, Math.max(.3, k * (hov ? 1 : .85))); x.fillText(n.p.title, P.X, P.Y + r + fs + 3);
+    }
+  }
+  if (NET.hover) netTip(x, NET.hover, txt, mute);
+}
+function netTip(x, n, txt, mute){   // the hover card, drawn on the canvas
+  const lines = n.kind === "core" ? [NM(), "Click to open the check-in"] :
+    n.kind === "goal" ? [n.g.title, `${n.st.t} · ${n.members.length} project${n.members.length === 1 ? "" : "s"}`, n.g.why || "", "Click to focus this goal"] :
+    [n.p.title, `${n.p.stage} · goal: ${n.goal.g.title}`, `${agentsOf(n.p).length} agent(s)${n.p.working ? " · working now" : ""}`, "Click to open"];
+  const L = lines.filter(Boolean); x.font = "500 12px ui-monospace,SFMono-Regular,Menlo,monospace";
+  const w = Math.min(NET.w - 20, Math.max(...L.map(s => x.measureText(s).width)) + 22), h = L.length * 17 + 14;
+  let X = n.P.X + 18, Y = n.P.Y - h / 2;
+  if (X + w > NET.w - 8) X = n.P.X - 18 - w;
+  Y = Math.max(8, Math.min(NET.h - h - 8, Y));
+  x.fillStyle = rgba(cssv("--panel") || "#061724", .92); x.strokeStyle = rgba(n.col, .8); x.lineWidth = 1;
+  x.beginPath(); x.roundRect(X, Y, w, h, 6); x.fill(); x.stroke();
+  x.textAlign = "left";
+  L.forEach((s, i) => { x.fillStyle = i ? mute : txt; x.font = `${i ? 500 : 700} 12px ui-monospace,SFMono-Regular,Menlo,monospace`; x.fillText(s.length > 70 ? s.slice(0, 68) + "…" : s, X + 11, Y + 20 + i * 17); });
+  x.textAlign = "center";
+}
+function netHit(ex, ey){
+  let best = null, bd = 1e9;
+  for (const n of NET.nodes) {
+    if (!n.P) continue;
+    const d = Math.hypot(n.P.X - ex, n.P.Y - ey), lim = Math.max(10, n.r * n.P.f * 1.6);
+    if (d < lim && n.P.Z < bd) { best = n; bd = n.P.Z; }
+  }
+  return best;
+}
+function netInit(){
+  const c = NET.c = $("net3d"); NET.ctx = c.getContext("2d");
+  const pos = e => { const r = c.getBoundingClientRect(); return [e.clientX - r.left, e.clientY - r.top]; };
+  c.addEventListener("pointerdown", e => { NET.drag = {x:e.clientX, y:e.clientY, yaw:NET.yaw, pitch:NET.pitch}; NET.moved = 0; c.setPointerCapture(e.pointerId); c.classList.add("dragging"); });
+  c.addEventListener("pointermove", e => {
+    if (NET.drag) {
+      const dx = e.clientX - NET.drag.x, dy = e.clientY - NET.drag.y; NET.moved = Math.max(NET.moved, Math.hypot(dx, dy));
+      NET.yaw = NET.drag.yaw + dx * .006; NET.pitch = Math.max(-1.2, Math.min(1.2, NET.drag.pitch + dy * .005));
+    }
+    const [ex, ey] = pos(e); NET.hover = NET.moved > 4 ? null : netHit(ex, ey);
+    c.style.cursor = NET.hover ? "pointer" : NET.drag ? "grabbing" : "grab";
+  });
+  c.addEventListener("pointerleave", () => { if (!NET.drag) NET.hover = null; });
+  c.addEventListener("pointerup", e => {
+    c.classList.remove("dragging"); const was = NET.drag; NET.drag = null;
+    if (!was || NET.moved > 4) return;
+    const [ex, ey] = pos(e), n = netHit(ex, ey);
+    if (!n) { NET.focus = null; return; }
+    if (n.kind === "core") select("assistant");
+    else if (n.kind === "goal") NET.focus = NET.focus === n ? null : n;
+    else {
+      const r = c.getBoundingClientRect(), s = n.r * n.P.f * 2;
+      zoomTo({getBoundingClientRect: () => ({left:r.left + n.P.X - s / 2, top:r.top + n.P.Y - s / 2, width:s, height:s})}, n.col, "/desk#" + encodeURIComponent(n.p.name));
+    }
+  });
+  c.addEventListener("wheel", e => { e.preventDefault(); NET.zoom = Math.max(.55, Math.min(2.2, NET.zoom * (e.deltaY > 0 ? .92 : 1.08))); }, {passive:false});
+  addEventListener("resize", netFit);
+  document.querySelectorAll("#viewtog button").forEach(b => b.addEventListener("click", () => setMapView(b.dataset.v)));
+  setMapView(NET.on ? "network" : "orbit");
+}
+function setMapView(v){
+  NET.on = v === "network"; store.set("hq.mapview", v);
+  document.body.classList.toggle("netview", NET.on);
+  document.querySelectorAll("#viewtog button").forEach(b => b.setAttribute("aria-pressed", String(b.dataset.v === v)));
+  if (NET.on) { NET.key = ""; netFit(); } else if (WS.ctx) requestAnimationFrame(wispFit);
+}
+
 function frame(ts){
   requestAnimationFrame(frame);
   fxTick(ts);
   rainFrame(ts);
+  if (NET.on) return netFrame(ts);   // the network view replaces the orbit map while it is on
   if (!RD.nodes.length) return;
   const gap = FX.idle ? 100 : document.body.classList.contains("eco") ? 33 : 0;   // ~10 fps unfocused, 30 fps eco, 60 fps full
   if (ts - (RD.drawn || 0) < gap) return;
@@ -957,6 +1182,7 @@ function frame(ts){
   if (!reduce) wispFrame(dt, t);
   if (RD.cardFor) posCard();
 }
+netInit();
 requestAnimationFrame(frame);
 
 (() => { // drag / swipe around the centre to spin the map

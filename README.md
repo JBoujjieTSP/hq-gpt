@@ -3,8 +3,12 @@
 A local hub for all your projects, with an AI assistant you name yourself. The assistant and the per-project
 managers run on **ChatGPT** (through OpenAI's Codex CLI) by default, or on Claude Code if you prefer.
 
-- **Projects map:** each project is a glowing sphere orbiting a nucleus. How close it orbits depends on how
-  built-out it is (`idea → building → beta → live`).
+- **Two map views (toggle next to "Projects"):**
+  - **Orbit:** each project is a glowing sphere orbiting a nucleus. How close it orbits depends on how built-out it is
+    (`idea → building → beta → live`).
+  - **Network:** a 3D map with your assistant in the middle, wired to your goals. Each goal is a cluster holding the
+    projects that serve it; active goals pulse, parked ones dim, live agents orbit their project, and alerts glow red.
+    Drag to turn, scroll to zoom, click a goal to focus it, click a project to open it.
 - **Your assistant + project managers:** a free rule-based watcher, a daily check-in by your assistant, and a manager
   agent per project. Managers propose tasks; nothing changes until you approve it on the hub.
 - **Agents desk (/desk):** one box to tell any project's manager anything, one list of what needs you, and a page per
@@ -183,6 +187,21 @@ Tailscale Funnel**: it would make your hub public. The hub only accepts `localho
 | `flags` | `{"file", "label"}`: shows a warning tag (e.g. PAUSED) while that file exists |
 | `private` | `true` = helper AIs for this project stay local (ollama only); live facts make no network calls |
 | `skeptic` | `true` = an independent read-only check of every manager review |
+
+## Goals (for the Network view)
+
+Add a top-level `goals` list to `projects.json`. Each project goes in the `projects` of the goal it serves; any project
+without one shows in a "No goal yet" cluster.
+
+```json
+"goals": [
+  {"id": "launch", "title": "Launch the app", "status": "active", "color": "#7cff9e",
+   "why": "Ship a first public version.", "projects": ["my-app"]}
+]
+```
+
+`status` is one of `active`, `testing`, `reactive`, `maintenance` or `parked`: it sets how bright the cluster is and
+how much activity flows to it.
 
 ## Commands
 
