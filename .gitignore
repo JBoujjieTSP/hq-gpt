@@ -1,0 +1,12 @@
+data/
+__pycache__/
+*.pyc
+.DS_Store
+projects.json
+allowances.json
+helpers.json
+stt/
+tts/
+app/build/
+.env
+*.env

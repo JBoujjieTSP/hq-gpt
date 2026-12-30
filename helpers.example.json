@@ -1,0 +1,9 @@
+{
+  "_help": "Copy to helpers.json, or run: hq helpers add. 'order' is the order helpers are tried in. key_env = the NAME of an environment variable you set yourself; never put a key in this file.",
+  "order": ["local"],
+  "helpers": {
+    "local": {"kind": "ollama", "model": "qwen2.5:7b"},
+    "_example_openai_compatible": {"kind": "openai", "base_url": "https://api.example.com/v1", "model": "<model id>", "key_env": "EXAMPLE_API_KEY"},
+    "_example_gemini": {"kind": "gemini", "model": "<gemini model id>", "key_env": "GEMINI_API_KEY"}
+  }
+}

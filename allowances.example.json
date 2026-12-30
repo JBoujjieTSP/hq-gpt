@@ -1,0 +1,6 @@
+{
+  "_help": "Limits shown on the hub. kind: counter (your scripts call: hq use <id> [n]) | helperlog (uses of one of your helper AIs, counted by HQ) | claude (only if you run on Claude: from the Claude Code status line). reset: local | utc | pacific.",
+  "allowances": [
+    {"id": "example_api", "label": "Example API calls", "kind": "counter", "cap": 100, "reset": "local", "note": "scripts run: hq use example_api"}
+  ]
+}
